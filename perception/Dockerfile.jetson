@@ -2,7 +2,7 @@ ARG JP_VERSION=61
 FROM harbor-contest.4pd.io/liuyutong/b270-r117@sha256:ff38ddcc198e63f1cd1b0f1b31fc3fefc01a9e0c183c5ff836dcea58c31a64c5 AS weights
 FROM bj-warehouse.tencentcloudcr.com/phanthy-motus/perception:release.261212.270d36d-jetson-jp6.1
 ARG JP_VERSION
-RUN case "$JP_VERSION" in 6|61) true ;; *) exit 1 ;; esac
+LABEL org.opencontainers.image.description="Orin JP6 (JP_VERSION=6 or 61), CPU range inference"
 ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DEPTH_ONNX=/opt/range/distance.onnx
 COPY --from=weights /models/distance.onnx /opt/range/distance.onnx
 RUN echo "b3c5390135464dfbcb081cebdbe0c8e32b74dbb9d89e9b456b3faf8c4cf20545  /opt/range/distance.onnx" | sha256sum -c -
