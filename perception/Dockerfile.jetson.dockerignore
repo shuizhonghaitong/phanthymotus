@@ -1,0 +1,16 @@
+**
+!deploy/
+!deploy/ros-base/
+!deploy/ros-base/audio_msgs/
+!deploy/ros-base/audio_msgs/**
+!perception/
+!perception/main.py
+!perception/plugins/
+!perception/plugins/asr.py
+!perception/plugins/acoustic.py
+!perception/plugins/beam.py
+!main.py
+!plugins/
+!plugins/asr.py
+!plugins/acoustic.py
+!plugins/beam.py
