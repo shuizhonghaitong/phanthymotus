@@ -41,7 +41,7 @@ ENV MKL_NUM_THREADS=1
 ENV ORT_INTRA_OPS=1
 
 WORKDIR /work
-COPY perception/server/inference.py /work/inference.py
+COPY server/inference.py /work/inference.py
 
 EXPOSE 15720
 EXPOSE 15721
