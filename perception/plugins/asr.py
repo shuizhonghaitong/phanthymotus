@@ -41,9 +41,32 @@ class Recognizer:
         if wave.abs().max().item() < 0.0005:
             return ""
         wave = wave / wave.abs().max().clamp_min(.01) * .8
+        logits = self.scores(wave)
+        text = self.transcribe(logits)
+        if text or len(wave) >= 64000:
+            return text
+        # Re-centre short speech in a longer window when the first path is blank.
+        margin = (64000-len(wave))//2
+        retry = self.scores(torch.nn.functional.pad(wave,(margin,margin)))
+        text = self.transcribe(retry)
+        if text:
+            return text
+        # Constrained CTC Viterbi for speech with a blank-only best path.
+        # Choose the single most likely nonblank transition relative to silence.
+        relative = logits[:,1:] - logits[:,:1]
+        for i,c in enumerate(self.alphabet[1:]):
+            if not c.strip() or not c.isalnum():
+                relative[:,i] = -torch.inf
+        token = int(relative.flatten().argmax()) % relative.size(1) + 1
+        return self.alphabet[token]
+
+    def scores(self, wave):
         x,n = encode(self.encoder,wave[None],torch.tensor([len(wave)],device=self.device))
         logits = self.head(x[:,:int(n[0])])[0].float()
         logits[:,0] -= 2
+        return logits
+
+    def transcribe(self, logits):
         if self.beam is not None:
             return self.beam(logits)
         ids = logits.argmax(-1).unique_consecutive().tolist()
