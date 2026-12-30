@@ -1,0 +1,49 @@
+ARG JP_VERSION=61
+ARG PYPI_MIRROR=https://pypi.tuna.tsinghua.edu.cn/simple/
+
+FROM bj-warehouse.tencentcloudcr.com/phanthy-motus/jetson-base:jp${JP_VERSION}-torch
+ARG JP_VERSION PYPI_MIRROR
+
+# Fix JP5 cv2 circular import shim if needed (no-op on JP6)
+RUN PY_ABI="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"; \
+    CV2_DIR="/usr/lib/python${PY_ABI}/dist-packages/cv2"; \
+    python3 -c "import cv2" 2>/dev/null || { \
+      echo "[build] repairing ${CV2_DIR}/__init__.py" && \
+      printf '%s\n' \
+        'import importlib.util, sys, os, glob' \
+        '_here = os.path.dirname(__file__)' \
+        '_hits = glob.glob(os.path.join(_here, "python-*", "cv2*.so")) or glob.glob(os.path.join(_here, "cv2*.so"))' \
+        '_spec = importlib.util.spec_from_file_location("cv2", _hits[0])' \
+        '_mod = importlib.util.module_from_spec(_spec)' \
+        '_spec.loader.exec_module(_mod)' \
+        'sys.modules["cv2"] = _mod' \
+        > "${CV2_DIR}/__init__.py"; \
+    }
+
+# Install pure-CPU onnxruntime (0.00% GR3D GPU utilization, fast on ARM64)
+RUN pip3 install --no-cache-dir -i ${PYPI_MIRROR} onnxruntime && \
+    python3 -c "import onnxruntime as ort, cv2, numpy; print('[build] ort', ort.__version__, 'cv2', cv2.__version__, 'np', numpy.__version__)"
+
+# Ensure ROS2 Humble site-packages are always on sys.path
+RUN PY_ABI="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"; \
+    PTH="/usr/local/lib/python${PY_ABI}/dist-packages/ros_ws.pth"; \
+    find /opt/ros/humble -name "site-packages" -type d > "${PTH}" 2>/dev/null || true; \
+    cat "${PTH}"
+
+ENV LD_LIBRARY_PATH="/opt/ros/humble/install/lib:/opt/ros/humble/lib:${LD_LIBRARY_PATH}"
+ENV AMENT_PREFIX_PATH="/opt/ros/humble/install:/opt/ros/humble"
+ENV PYTHONUNBUFFERED=1
+ENV RCUTILS_COLORIZED_OUTPUT=0
+ENV CUDA_VISIBLE_DEVICES=""
+ENV OMP_NUM_THREADS=1
+ENV OPENBLAS_NUM_THREADS=1
+ENV MKL_NUM_THREADS=1
+ENV ORT_INTRA_OPS=1
+
+WORKDIR /work
+COPY perception/server/inference.py /work/inference.py
+
+EXPOSE 15720
+EXPOSE 15721
+
+CMD ["/bin/bash", "-c", "python3 -u /work/inference.py --models-dir /models"]
