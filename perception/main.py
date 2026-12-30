@@ -795,42 +795,20 @@ def main():
     executor = rclpy.executors.MultiThreadedExecutor()
     _bundle  = PerceptionBundle(cfg, executor)
 
+    stopping = threading.Event()
+
     def _spin():
-        """Spin the executor, surviving a single entity's teardown race.
-
-        `executor.spin()` used to run bare. Anything it raised killed this
-        daemon thread outright, and with it every subscription in the process —
-        ASR, OCR, vop, the lot — while the MCP HTTP server kept answering, so
-        the service looked healthy and simply stopped perceiving. The one
-        observed trigger was rclpy's
-
-            InvalidHandle: cannot use Destroyable because destruction was
-            requested
-
-        raised from `_take_subscription` when a node's handle is destroyed
-        while the executor still holds it in its wait list. That is a bug in
-        whoever tore the node down (fixed in vop/visual_depth: leave the executor
-        before destroying anything), but one plugin's teardown must not be
-        able to silence the whole stack.
-
-        So: log it and resume. The offending entity is already gone, so the
-        next spin proceeds without it. The delay is a brake against a tight
-        loop if some error turns out to be permanent — better a slow log than
-        a pegged core.
-        """
-        while True:
+        while not stopping.is_set() and rclpy.ok():
             try:
-                executor.spin()
-                return                      # clean shutdown
+                executor.spin_once(timeout_sec=0.1)
             except Exception:
-                log.exception("[spin] executor raised; resuming in 1s — "
-                              "ROS callbacks were interrupted")
-                time.sleep(1.0)
+                log.exception("ROS callback failed")
+                stopping.wait(.2)
 
-    threading.Thread(target=_spin, daemon=True, name="perception_spin").start()
-
-    # Start WebSocket ASR server in a separate thread
-    threading.Thread(target=_start_ws_thread, args=(ws_port,), daemon=True, name="ws_asr").start()
+    spin_thread = threading.Thread(target=_spin, name="perception_spin")
+    spin_thread.start()
+    if asr_cfg.get("enabled"):
+        threading.Thread(target=_start_ws_thread, args=(ws_port,), daemon=True, name="ws_asr").start()
 
     if os.environ.get("AGENT_CORE_URL"):
         _start_registration(mcp_port, "Perception Stack", "perception")
@@ -848,6 +826,9 @@ def main():
     try:
         server.serve_forever()
     finally:
+        server.server_close()
+        stopping.set()
+        spin_thread.join()
         _bundle.shutdown()
         executor.shutdown()
         rclpy.shutdown()
