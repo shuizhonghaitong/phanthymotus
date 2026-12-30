@@ -1,15 +1,19 @@
 ARG JP_VERSION=61
 FROM harbor-contest.4pd.io/liuyutong/b270-r117@sha256:ff38ddcc198e63f1cd1b0f1b31fc3fefc01a9e0c183c5ff836dcea58c31a64c5 AS weights
+FROM harbor-contest.4pd.io/liuyutong/b270-r117@sha256:89f9db4258188dd7281736732d075d5cf092ee9cfe13bda077ddd7549f9a50b5 AS cpuort
 FROM bj-warehouse.tencentcloudcr.com/phanthy-motus/perception:release.261212.270d36d-jetson-jp6.1
 ARG JP_VERSION
 LABEL org.opencontainers.image.description="Orin JP6 (JP_VERSION=6 or 61), CPU range inference"
 ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DEPTH_ONNX=/opt/range/distance.onnx
 COPY --from=weights /models/distance.onnx /opt/range/distance.onnx
 RUN echo "b3c5390135464dfbcb081cebdbe0c8e32b74dbb9d89e9b456b3faf8c4cf20545  /opt/range/distance.onnx" | sha256sum -c -
+COPY --from=cpuort /ort.whl /opt/ort.whl
+RUN echo "5f91f5497fe3df4ceee2f9e66c6148d9bfeb320cd6a71df361c66c5b8bac985a  /opt/ort.whl" | sha256sum -c - && python3 -m zipfile -e /opt/ort.whl /opt/ort
+ENV PYTHONPATH=/opt/ort:${PYTHONPATH}
 WORKDIR /work
 COPY . /opt/source/
 RUN set -eu; src=/opt/source; if [ -d "$src/perception" ]; then src="$src/perception"; fi; \
     cp "$src"/main.py "$src"/config.yaml "$src"/smoke_range.py /work/; \
     cp -r "$src"/utils "$src"/plugins /work/; \
-    python3 -c 'import cv2, numpy, onnxruntime'
+    python3 -c 'import PIL, numpy, onnxruntime; assert onnxruntime.__version__ == "1.16.3"'
 CMD ["/bin/bash", "-c", "source /opt/ros/humble/install/setup.bash && exec python3 -u /work/main.py"]

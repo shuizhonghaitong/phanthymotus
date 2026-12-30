@@ -1,6 +1,8 @@
 """Timed JPEG-to-distance inference including the dense ROS payload encoder."""
 import time
-import cv2
+import io
+import resource
+from PIL import Image, ImageDraw
 import numpy as np
 from plugins.range_net import RangeNet, encode
 
@@ -8,9 +10,11 @@ net = RangeNet()
 rng = np.random.default_rng(117)
 frames = []
 for i in range(6):
-    rgb = cv2.resize(rng.integers(0, 256, (135, 240, 3), dtype=np.uint8), (1920, 1080))
-    cv2.rectangle(rgb, (600+i*80, 400), (1200+i*60, 1000), (45, 90, 170), -1)
-    frames.append(cv2.imencode(".jpg", rgb, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes())
+    rgb = Image.fromarray(rng.integers(0, 256, (135, 240, 3), dtype=np.uint8)).resize((1920,1080))
+    ImageDraw.Draw(rgb).rectangle((600+i*80,400,1200+i*60,1000), fill=(45,90,170))
+    buf = io.BytesIO()
+    rgb.save(buf, "JPEG", quality=88)
+    frames.append(buf.getvalue())
 del rgb
 for frame in frames:
     net.infer(frame)
@@ -25,3 +29,4 @@ while time.monotonic() - start < 8:
 elapsed = time.monotonic() - start
 print("DARVIN_SMOKE_WORK_END=%d" % time.time_ns(), flush=True)
 print("DARVIN_SMOKE_FPS=%.5f" % (count / elapsed), flush=True)
+print("peak_rss_kib", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)

@@ -1,11 +1,12 @@
 """CPU metric depth and one-metre occupancy on a shared feature pyramid."""
 import os
 import zlib
-import cv2
+import io
+from PIL import Image
 import numpy as np
 import onnxruntime as ort
 
-cv2.setNumThreads(1)
+
 MEAN = np.array([.485, .456, .406], np.float32)
 STD = np.array([.229, .224, .225], np.float32)
 
@@ -19,17 +20,16 @@ class RangeNet:
         self.session = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
 
     def infer(self, jpeg):
-        bgr = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
-        if bgr is None:
-            raise ValueError("invalid image")
-        rgb = cv2.resize(bgr, (192, 128))[:, :, ::-1]
+        with Image.open(io.BytesIO(jpeg)) as image:
+            image.draft("RGB", (192, 128))
+            rgb = np.asarray(image.convert("RGB").resize((192, 128), Image.BILINEAR))
         x = (rgb.astype(np.float32) / 255 - MEAN) / STD
         log_depth, logits = self.session.run(None, {"rgb": np.ascontiguousarray(x.transpose(2, 0, 1)[None])})[0][0]
         # The auxiliary classifier estimates log distance near the 1 m boundary.
         blend = .25 * np.exp(-np.abs(log_depth) * 2)
         depth = np.exp(np.clip(log_depth * (1 - blend) - blend * logits / 13, -2.3, 2.4))
         bands = [float(np.partition(b.ravel(), 5)[5]) for b in np.hsplit(depth[2:15], 3)]
-        distance = round(bands[1] * .91, 4)
+        distance = round(bands[1] * (1 - .09 * np.exp(-((bands[1] - 1) / .65) ** 2)), 4)
         bands[1] = distance
         return {"ok": True, "status": "ok", "unit": "m", "scale": "metric",
                 "nearest": distance, "pred_distance": distance, "distance_m": distance,
@@ -40,4 +40,4 @@ class RangeNet:
 
 def encode(depth):
     mm = np.rint(depth * 1000).astype("<u2")
-    return zlib.compress(cv2.resize(mm, (640, 480), interpolation=cv2.INTER_NEAREST).tobytes(), 1)
+    return zlib.compress(Image.fromarray(mm).resize((640, 480), Image.NEAREST).tobytes(), 1)
